@@ -1,0 +1,112 @@
+name: Synchronisation Cosmetiques AO
+
+on:
+  schedule:
+    - cron: '15 */6 * * *'
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - 'Custom_AO.txt'
+      - '.github/workflows/sync-cosmetics.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-cosmetics
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Recuperation du depot
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Synchronisation des whitelists
+        run: |
+          python3 <<'PY'
+          import urllib.request
+          import re
+          from pathlib import Path
+
+          sources = {
+              "PVE": "https://cdn2.arkdedicated.com/asa/OfficialPVECosmeticWhitelist.txt",
+              "PVP": "https://cdn2.arkdedicated.com/asa/OfficialCosmeticWhitelist.txt"
+          }
+
+          pattern = re.compile(r"[0-9]+\|[01]\|[01]")
+
+          def parse_entries(content):
+              entries = {}
+              for item in content.split(","):
+                  item = item.strip()
+                  if not item:
+                      continue
+                  if not pattern.fullmatch(item):
+                      raise ValueError(f"Format invalide : {item}")
+                  mod_id = item.split("|")[0]
+                  entries[mod_id] = item
+              return entries
+
+          custom = {}
+
+          for line in Path("Custom_AO.txt").read_text(
+              encoding="utf-8-sig"
+          ).splitlines():
+              line = line.split("#", 1)[0].strip()
+              if line:
+                  custom.update(parse_entries(line))
+
+          results = {}
+
+          for mode, url in sources.items():
+              print(f"Telechargement liste officielle {mode}")
+
+              with urllib.request.urlopen(url, timeout=60) as response:
+                  content = response.read().decode("utf-8-sig")
+
+              official = parse_entries(content)
+
+              if len(official) < 100:
+                  raise ValueError(
+                      f"Liste officielle {mode} anormalement courte"
+                  )
+
+              official_count = len(official)
+
+              for mod_id, entry in custom.items():
+                  official.setdefault(mod_id, entry)
+
+              results[mode] = ",".join(official.values())
+
+              print(f"Mods officiels {mode} : {official_count}")
+              print(f"Total final {mode} : {len(official)}")
+
+          for mode, content in results.items():
+              filename = f"CosmeticWhitelist_{mode}.txt"
+              Path(filename).write_text(content, encoding="utf-8")
+              print(f"Fichier genere : {filename}")
+
+          print("Synchronisation terminee avec succes")
+          PY
+
+      - name: Publication des modifications
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add CosmeticWhitelist_PVE.txt CosmeticWhitelist_PVP.txt
+
+          if git diff --cached --quiet; then
+            echo "Aucune modification necessaire"
+          else
+            git commit -m "Synchronisation automatique des cosmetiques Wildcard"
+            git push origin main
+          fi
