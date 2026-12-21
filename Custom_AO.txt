@@ -1,0 +1,3 @@
+# Cosmetiques personnalises de L'Arche Oubliee
+# Ajouter un mod par ligne
+# Format : ID|1|1
