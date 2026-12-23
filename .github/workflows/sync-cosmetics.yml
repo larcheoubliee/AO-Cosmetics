@@ -2,7 +2,7 @@ name: Synchronisation Cosmetiques AO
 
 on:
   schedule:
-    - cron: '15 */6 * * *'
+      - cron: '30 2,3,16,17 * * *'
   workflow_dispatch:
   push:
     branches:
